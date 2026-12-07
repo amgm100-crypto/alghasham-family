@@ -424,7 +424,7 @@ button,a,label.btn,.kid,.ach,.bc,summary,.tb,.tn,select{cursor:pointer}
       <a href="#/tree" data-r="tree">شجرة العائلة</a>
       <a href="#/achievements" data-r="achievements">الإنجازات والأخبار</a>
       <a href="#/admin" data-r="admin" class="admin-only hidden">لوحة الإدارة</a>
-      <a href="javascript:logout()" class="small">خروج</a>
+      <a href="javascript:authBtn()" class="small" id="authLink">دخول</a>
       <a href="#/update" data-r="update" class="cta">حدّث بياناتك</a>
     </nav>
   </div>
@@ -601,9 +601,11 @@ async function router(){
   document.querySelectorAll('.nav a,.tabbar a').forEach(a=>a.classList.toggle('active',a.dataset.r===name));
   document.body.dataset.page=name; closeModal&&closeModal();
   $('.nav').classList.remove('open');
+  if(name==='login' && !(AUTH?.token||S.isAdmin)){ document.body.classList.add('locked'); return renderGate(); }
   if(!(await isAuthed())){ document.body.classList.add('locked'); document.body.dataset.page='gate'; return name==='join'? renderJoin() : renderGate(); }
   document.body.classList.remove('locked');
   document.querySelectorAll('.admin-only').forEach(el=>el.classList.toggle('hidden',!S.isAdmin));
+  const al=$('#authLink'); if(al) al.textContent=(AUTH?.token||S.isAdmin)?'خروج':'دخول';
   if(!S.loaded && loadCache()){ setTimeout(()=>loadAll().then(changed=>{ if(changed) router(); }).catch(e=>{ if(e.unauth) logout(true); }), 50); }
   if(!S.loaded){ try{ await loadAll(); }catch(e){ if(e.unauth){ await logout(true); return; } $('#app').innerHTML=`<div class="wrap"><div class="notice err" style="margin:40px 0">تعذّر تحميل البيانات: ${esc(e.message)}</div></div>`; return; } }
   closeDrawer(true);
@@ -1120,7 +1122,12 @@ function drawUpdate(){
     <div style="display:flex;justify-content:space-between;margin-top:28px"><button class="btn ghost" onclick="U.step=1;drawUpdate()">رجوع</button><button class="btn leaf" onclick="syncUpdate();U.step=3;drawUpdate()">التالي</button></div>`;
   } else if(U.step===3){
     const d=U.data;
-    body=`<h2 style="color:var(--bark)">3. الإرسال</h2><p class="muted">يُرسَل الطلب باسمك: <b>${esc(AUTH?.name||'')}</b></p>
+    body=AUTH?.token?`<h2 style="color:var(--bark)">3. الإرسال</h2><p class="muted">يُرسَل الطلب باسمك: <b>${esc(AUTH?.name||'')}</b></p>
+`:`<h2 style="color:var(--bark)">3. بيانات المُرسِل</h2><p class="muted">ليتواصل معك مدير الموقع عند الحاجة. لا تُنشر هذه البيانات.</p>
+    <div class="form-grid" style="margin-top:12px">
+      <label class="f">اسمك الثلاثي *<input id="subName" value="${esc(d.submitter_name||'')}"></label>
+      <label class="f">رقم الجوال<input id="subPhone" inputmode="tel" dir="ltr" value="${esc(d.submitter_phone||'')}" placeholder="05xxxxxxxx"></label>
+    </div>`+`
     <div class="notice" style="margin-top:16px">سيتم إرسال طلبك لمدير الموقع لمراجعته واعتماده قبل ظهوره في الشجرة.</div>
     <div id="subMsg"></div>
     <div style="display:flex;justify-content:space-between;margin-top:22px"><button class="btn ghost" onclick="saveSub();U.step=2;drawUpdate()">رجوع</button><button class="btn leaf" id="subBtn" onclick="submitUpdate()">إرسال الطلب ✓</button></div>`;
@@ -1153,8 +1160,9 @@ async function submitUpdate(){
       new_kids:d.newKids.filter(k=>k.name.trim()).map(k=>({name:k.name.trim(),status:k.status,married:k.married,birth_year_hijri:normYear(k.birth_year_hijri)})),
       achievements:d.ach.filter(a=>a.title.trim()),
       new_person:U.newPerson};
-    if(!AUTH?.token) throw new Error('سجّل دخولك باسم المستخدم والجوال لإرسال الطلب');
-    const r=await sb.rpc('fam_submit',{p_token:AUTH.token,p_person_id:U.personId,p_payload:payload});
+    let r;
+    if(AUTH?.token) r=await sb.rpc('fam_submit',{p_token:AUTH.token,p_person_id:U.personId,p_payload:payload});
+    else { if(!(d.submitter_name||'').trim()) throw new Error('اكتب اسمك الثلاثي'); r=await sb.rpc('fam_submit_open',{p_name:d.submitter_name,p_phone:d.submitter_phone||'',p_person_id:U.personId,p_payload:payload}); }
     if(r.error)throw r.error;
     if(r.data?.error) throw new Error(r.data.error==='too_many'?'أرسلت طلبات كثيرة، حاول بعد ساعة':r.data.error==='unauthorized'?'انتهت جلستك، سجّل الدخول من جديد':'تعذّر الإرسال');
     U.step=4;drawUpdate();
@@ -1165,7 +1173,7 @@ async function submitUpdate(){
 const toLatin = v => String(v??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 const phone9 = v => toLatin(v).replace(/\D/g,'').slice(-9);
 async function isAuthed(){
-  if(S._authChecked) return !!(AUTH?.token || S.isAdmin);
+  if(S._authChecked) return !!(AUTH?.token || S.isAdmin || S.open);
   S._authChecked = true;
   try{ await checkAdmin(); }catch(e){}
   if(AUTH?.token){
@@ -1173,8 +1181,12 @@ async function isAuthed(){
     if(!r.error && !r.data){ saveAuth(null); }
     else if(r.data){ saveAuth({...AUTH, ...r.data}); }
   }
-  return !!(AUTH?.token || S.isAdmin);
+  if(AUTH?.token || S.isAdmin) return true;
+  // open mode: the admin can let everyone in for now
+  try{ const r=await sb.rpc('fam_data',{p_token:null}); if(!r.error && r.data && !r.data.error){ S.open=true; return true; } }catch(e){}
+  return false;
 }
+function authBtn(){ if(AUTH?.token||S.isAdmin) return logout(); location.hash='#/login'; }
 function gateShell(inner){
   $('#app').innerHTML = `<div class="gate"><div class="gate-card">
     <img class="emblem" src="logo.png" alt="شعار آل الغشام" width="150" height="150">
@@ -1192,7 +1204,7 @@ function renderGate(){
       <div id="gMsg"></div>
       <button class="btn" style="width:100%;justify-content:center;margin-top:16px" id="gBtn" onclick="gateAdmin()">دخول</button>
       <div style="display:flex;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap">
-        ${AUTH?.token?`<button class="btn ghost sm" onclick="GATE={step:'user'};S._authChecked=false;router()">الدخول كعضو فقط</button>`:`<button class="btn ghost sm" onclick="GATE={step:'user'};renderGate()">رجوع</button>`}
+        ${AUTH?.token?`<button class="btn ghost sm" onclick="GATE={step:'user'};S._authChecked=false;location.hash='#/';router()">الدخول كعضو فقط</button>`:`<button class="btn ghost sm" onclick="GATE={step:'user'};renderGate()">رجوع</button>`}
         <button class="btn ghost sm" onclick="gateReset()">نسيت كلمة المرور</button></div></div>`;
   } else {
     body = `<div class="card"><span class="lock">${icon('hands',16)} البيانات خاصة بأفراد العائلة</span>
@@ -1218,7 +1230,7 @@ async function gateLogin(){
   if(r.data?.error) return gateErr(r.data.error==='locked'?'محاولات كثيرة، انتظر ربع ساعة ثم حاول':'اسم المستخدم أو رقم الجوال غير صحيح');
   saveAuth(r.data); S._authChecked=false; S.loaded=false;
   if(r.data.role==='admin' && r.data.admin_email){ GATE={step:'pass',email:r.data.admin_email,name:r.data.name}; return renderGate(); }
-  GATE={step:'user'}; router();
+  GATE={step:'user'}; if(/login/.test(location.hash)) location.hash='#/'; else router();
 }
 async function gateAdmin(){
   const email = GATE.email || $('#gEmail')?.value.trim(); const password=$('#gPass').value;
