@@ -26,6 +26,17 @@ button,input,select,textarea{font:inherit;color:inherit}
 h1,h2,h3{font-family:"Reem Kufi","IBM Plex Sans Arabic",sans-serif;line-height:1.3;margin:0}
 .wrap{max-width:1180px;margin:0 auto;padding:0 20px}
 .hidden{display:none!important}
+body.locked .topbar .nav,body.locked .menu-btn,body.locked .ticker,body.locked .tabbar,body.locked .float-cta,body.locked .foot-links{display:none!important}
+.gate{min-height:calc(100vh - 140px);display:grid;place-items:center;padding:34px 16px 60px}
+.gate-card{width:100%;max-width:430px;text-align:center}
+.gate-card .emblem{width:150px;height:150px;margin:0 auto 6px;display:block;filter:drop-shadow(0 10px 22px rgba(62,44,31,.18))}
+.gate-card h1{margin:4px 0 2px;color:var(--bark);font-size:30px}
+.gate-card .sub{color:var(--muted,#7a6a58);margin:0 0 20px}
+.gate-card .card{text-align:right}
+.gate-card .lock{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:#6b5a48;background:#F3EBDD;border-radius:99px;padding:5px 12px;margin-bottom:14px}
+.userchip{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--bark)}
+.userchip button{background:none;border:1px solid var(--line);border-radius:99px;padding:6px 12px;min-height:36px;cursor:pointer;font:inherit;color:var(--bark)}
+
 .muted{color:var(--muted)}
 .small{font-size:.86rem}
 
@@ -412,7 +423,8 @@ button,a,label.btn,.kid,.ach,.bc,summary,.tb,.tn,select{cursor:pointer}
       <a href="#/" data-r="home">الرئيسية</a>
       <a href="#/tree" data-r="tree">شجرة العائلة</a>
       <a href="#/achievements" data-r="achievements">الإنجازات والأخبار</a>
-      <a href="#/admin" data-r="admin">لوحة الإدارة</a>
+      <a href="#/admin" data-r="admin" class="admin-only hidden">لوحة الإدارة</a>
+      <a href="javascript:logout()" class="small">خروج</a>
       <a href="#/update" data-r="update" class="cta">حدّث بياناتك</a>
     </nav>
   </div>
@@ -423,13 +435,13 @@ button,a,label.btn,.kid,.ach,.bc,summary,.tb,.tn,select{cursor:pointer}
   <div class="track" id="tickerTrack"></div>
 </div>
 
-<main id="app"><div class="loader"><div class="spin"></div>جارٍ تحميل شجرة العائلة…</div></main>
+<main id="app"><div class="loader"><div class="spin"></div>جارٍ التحميل…</div></main>
 
 <footer>
   <div class="wrap">
     <div><b>آل الغشام</b><div class="small" style="opacity:.8">صلةُ رحمٍ تجمعنا، وشجرةٌ تحفظ أسماءنا للأجيال.</div></div>
     <div class="small" style="opacity:.85;text-align:center">«تعلّموا من أنسابكم ما تصلون به أرحامكم»</div>
-    <div class="foot-links"><a href="#/update">أكمل بياناتي</a><a href="#/tree">الشجرة</a><a href="#/achievements">الأخبار</a><a href="#/admin">لوحة الإدارة</a></div>
+    <div class="foot-links"><a href="#/update">أكمل بياناتي</a><a href="#/tree">الشجرة</a><a href="#/achievements">الأخبار</a><a href="#/admin" class="admin-only hidden">لوحة الإدارة</a></div>
   </div>
 </footer>
 
@@ -490,6 +502,9 @@ const KINDS = [
 const kindOf = k => KINDS.find(x=>x.k===k) || KINDS[KINDS.length-1];
 
 /* ===================== STATE ===================== */
+const AUTH_KEY='fam_auth_v1';
+let AUTH = (()=>{ try{ return JSON.parse(localStorage.getItem(AUTH_KEY)||'null'); }catch(e){ return null; } })();
+function saveAuth(a){ AUTH=a; try{ a?localStorage.setItem(AUTH_KEY,JSON.stringify(a)):localStorage.removeItem(AUTH_KEY); }catch(e){} }
 const S = { people:[], byId:new Map(), kids:new Map(), private:new Map(), ach:[], settings:{}, session:null, isAdmin:false, loaded:false };
 
 /* ===================== HELPERS ===================== */
@@ -501,7 +516,7 @@ function chain(id){const out=[];let p=S.byId.get(id);while(p){out.push(p);p=S.by
 function lineage(id,max=99){return chain(id).slice(0,max).map(p=>p.name).join(' بن ')}
 function fullName(id){return lineage(id)+' '+FAMILY}
 function initials(n){return (n||'؟').trim().charAt(0)}
-function fmtDate(d){if(!d)return'';try{return new Date(d).toLocaleDateString('ar-SA-u-ca-gregory',{year:'numeric',month:'long',day:'numeric'})}catch(e){return d}}
+function fmtDate(d){if(!d)return'';try{return new Date(d).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn',{year:'numeric',month:'long',day:'numeric'})}catch(e){return d}}
 function avatarHTML(p,cls='avatar'){return p?.photo_url?`<img class="${cls}" src="${esc(p.photo_url)}" alt="">`:`<div class="${cls}">${esc(initials(p?.name))}</div>`}
 // Age by Hijri year only: it goes up by one on 1 Muharram for everyone, whatever the birth month
 function curHijriYear(){ try{ return parseInt(new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn',{year:'numeric'}).format(new Date())); }catch(e){ return Math.round((new Date().getFullYear()-622)*33/32); } }
@@ -526,14 +541,10 @@ function hydrate(d){
 }
 function loadCache(){ try{ const c=JSON.parse(localStorage.getItem('fam_cache_v1')||'null'); if(c&&c.people?.length){ S._sig=c.sig; hydrate(c); return true; } }catch(e){} return false; }
 async function loadAll(){
-  const [pe, pr, ac, st] = await Promise.all([
-    sb.from('fam_people').select('*').order('id').range(0,9999),
-    sb.from('fam_private').select('person_id,spouse_name'),
-    sb.from('fam_achievements').select('*').order('ach_date',{ascending:false}).range(0,999),
-    sb.from('fam_settings').select('*')
-  ]);
-  if(pe.error) throw pe.error;
-  const d = {people:pe.data, priv:pr.data||[], ach:ac.data||[], settings:st.data||[]};
+  const r = await sb.rpc('fam_data',{p_token: AUTH?.token||null});
+  if(r.error) throw r.error;
+  if(r.data?.error){ const e=new Error('unauthorized'); e.unauth=true; throw e; }
+  const d = {people:r.data.people||[], priv:r.data.priv||[], ach:r.data.ach||[], settings:r.data.settings||[]};
   const raw = JSON.stringify(d); let h = 0; for(let i=0;i<raw.length;i+=7) h = (h*31 + raw.charCodeAt(i))|0;
   const sig = raw.length + ':' + h, changed = sig !== S._sig;
   S._sig = sig; hydrate(d);
@@ -581,7 +592,7 @@ function bindSearch(input, box, onPick){
 }
 
 /* ===================== ROUTER ===================== */
-const routes = { home:renderHome, tree:renderTree, achievements:renderAchievements, update:renderUpdate, admin:renderAdmin, person:renderPersonPage };
+const routes = { join:renderJoin, home:renderHome, tree:renderTree, achievements:renderAchievements, update:renderUpdate, admin:renderAdmin, person:renderPersonPage };
 async function router(){
   const h = location.hash.replace(/^#\/?/,'');
   const [path, qs] = h.split('?');
@@ -590,8 +601,11 @@ async function router(){
   document.querySelectorAll('.nav a,.tabbar a').forEach(a=>a.classList.toggle('active',a.dataset.r===name));
   document.body.dataset.page=name; closeModal&&closeModal();
   $('.nav').classList.remove('open');
-  if(!S.loaded && loadCache()){ setTimeout(()=>loadAll().then(changed=>{ if(changed) router(); }).catch(()=>{}), 50); }
-  if(!S.loaded){ try{ await loadAll(); }catch(e){ $('#app').innerHTML=`<div class="wrap"><div class="notice err" style="margin:40px 0">تعذّر تحميل البيانات: ${esc(e.message)}</div></div>`; return; } }
+  if(!(await isAuthed())){ document.body.classList.add('locked'); document.body.dataset.page='gate'; return name==='join'? renderJoin() : renderGate(); }
+  document.body.classList.remove('locked');
+  document.querySelectorAll('.admin-only').forEach(el=>el.classList.toggle('hidden',!S.isAdmin));
+  if(!S.loaded && loadCache()){ setTimeout(()=>loadAll().then(changed=>{ if(changed) router(); }).catch(e=>{ if(e.unauth) logout(true); }), 50); }
+  if(!S.loaded){ try{ await loadAll(); }catch(e){ if(e.unauth){ await logout(true); return; } $('#app').innerHTML=`<div class="wrap"><div class="notice err" style="margin:40px 0">تعذّر تحميل البيانات: ${esc(e.message)}</div></div>`; return; } }
   closeDrawer(true);
   const fn = routes[name]||renderHome;
   const params = new URLSearchParams(qs||'');
@@ -602,7 +616,7 @@ window.addEventListener('hashchange',router);
 
 /* ===================== HOME ===================== */
 function countBranches(){ let n=0; for(const p of S.people) if(kidsOf(p.id).length) n++; return n; }
-const arNum = n => Number(n).toLocaleString('ar-EG');
+const arNum = n => Number(n).toLocaleString('en-US');
 function animateCounts(root=document){root.querySelectorAll('[data-count]').forEach(el=>{if(el._done)return;el._done=1;const t=+el.dataset.count;let s=null;const step=ts=>{if(!s)s=ts;const k=Math.min(1,(ts-s)/1300);el.textContent=arNum(Math.round(t*(1-Math.pow(1-k,3))));if(k<1)requestAnimationFrame(step)};requestAnimationFrame(step)})}
 function achCard(a){const k=kindOf(a.kind);const who=a.person_id&&S.byId.get(a.person_id)?lineage(a.person_id,4):'';
   return `<div class="ach reveal" onclick="${a.person_id?`openPerson(${a.person_id})`:''}"><div class="ic" style="background:${k.c}">${k.ic}</div><div><span class="chip">${esc(a.kind)}</span><h3>${esc(a.title)}</h3>${who?`<p>${esc(who)}</p>`:''}${a.details?`<p>${esc(a.details)}</p>`:''}<p class="small">${fmtDate(a.ach_date)}</p></div></div>`}
@@ -669,10 +683,10 @@ function renderHome(){
   </section>
 
   <section class="stats-band"><div class="wrap">
-    <div class="sb"><b data-count="${total}">٠</b><span>اسمًا في الشجرة</span></div>
-    <div class="sb"><b data-count="${gens}">٠</b><span>جيلًا متصلًا</span></div>
-    <div class="sb"><b data-count="${branches.length}">٠</b><span>${branches.length===2?'فرعان رئيسيان':'فروع رئيسية'}</span></div>
-    <div class="sb"><b data-count="${S.ach.filter(a=>a.published).length}">٠</b><span>خبرًا سعيدًا</span></div>
+    <div class="sb"><b data-count="${total}">0</b><span>اسمًا في الشجرة</span></div>
+    <div class="sb"><b data-count="${gens}">0</b><span>جيلًا متصلًا</span></div>
+    <div class="sb"><b data-count="${branches.length}">0</b><span>${branches.length===2?'فرعان رئيسيان':'فروع رئيسية'}</span></div>
+    <div class="sb"><b data-count="${S.ach.filter(a=>a.published).length}">0</b><span>خبرًا سعيدًا</span></div>
   </div></section>
 
   <section class="block" id="h-tree"><div class="wrap">
@@ -1058,7 +1072,7 @@ function drawUpdate(){
   const st=[1,2,3].map(i=>`<span class="${U.step>=i?'on':''}"></span>`).join('');
   let body='';
   if(U.step===1){
-    body=`<h2 style="color:var(--bark)">١. اختر اسمك من الشجرة</h2><p class="muted">اكتب اسمك واسم أبيك، ثم اختره من النتائج.</p>
+    body=`<h2 style="color:var(--bark)">1. اختر اسمك من الشجرة</h2><p class="muted">اكتب اسمك واسم أبيك، ثم اختره من النتائج.</p>
     <div class="search" style="max-width:none;margin-top:10px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="upSearch" placeholder="مثال: محمد بن عبدالله بن محمد" autocomplete="off"><div class="results hidden" id="upRes"></div></div>
     <details style="margin-top:22px"><summary style="cursor:pointer;font-weight:600;color:var(--bark2)">اسمي غير موجود في الشجرة</summary>
       <div class="card" style="margin-top:12px"><p class="small muted" style="margin-top:0">اختر اسم والدك من الشجرة، ثم اكتب اسمك. ستتم إضافتك بعد اعتماد مدير الموقع.</p>
@@ -1070,7 +1084,7 @@ function drawUpdate(){
   } else if(U.step===2){
     const p=U.personId?S.byId.get(U.personId):null, d=U.data;
     const who=p?fullName(p.id):(U.newPerson.name+' بن '+lineage(U.newPerson.parent_id)+' '+FAMILY);
-    body=`<h2 style="color:var(--bark)">٢. بياناتك وبيانات أسرتك</h2>
+    body=`<h2 style="color:var(--bark)">2. بياناتك وبيانات أسرتك</h2>
     <div class="notice" style="margin:12px 0 18px">تحدّث بيانات: <b>${esc(who)}</b> <a href="javascript:U.step=1;drawUpdate()" class="small">(تغيير)</a></div>
     <div class="form-grid">
       <div class="full photo-pick"><div id="phPrev">${U.photoPreview?`<img class="avatar" src="${U.photoPreview}">`:avatarHTML(p||{name:U.newPerson?.name})}</div>
@@ -1106,11 +1120,7 @@ function drawUpdate(){
     <div style="display:flex;justify-content:space-between;margin-top:28px"><button class="btn ghost" onclick="U.step=1;drawUpdate()">رجوع</button><button class="btn leaf" onclick="syncUpdate();U.step=3;drawUpdate()">التالي</button></div>`;
   } else if(U.step===3){
     const d=U.data;
-    body=`<h2 style="color:var(--bark)">٣. بيانات المُرسِل</h2><p class="muted">ليتواصل معك مدير الموقع عند الحاجة. لا تُنشر هذه البيانات.</p>
-    <div class="form-grid" style="margin-top:12px">
-      <label class="f">اسمك الثلاثي *<input id="subName" value="${esc(d.submitter_name)}"></label>
-      <label class="f">رقم الجوال<input id="subPhone" inputmode="tel" value="${esc(d.submitter_phone)}" placeholder="05xxxxxxxx"></label>
-    </div>
+    body=`<h2 style="color:var(--bark)">3. الإرسال</h2><p class="muted">يُرسَل الطلب باسمك: <b>${esc(AUTH?.name||'')}</b></p>
     <div class="notice" style="margin-top:16px">سيتم إرسال طلبك لمدير الموقع لمراجعته واعتماده قبل ظهوره في الشجرة.</div>
     <div id="subMsg"></div>
     <div style="display:flex;justify-content:space-between;margin-top:22px"><button class="btn ghost" onclick="saveSub();U.step=2;drawUpdate()">رجوع</button><button class="btn leaf" id="subBtn" onclick="submitUpdate()">إرسال الطلب ✓</button></div>`;
@@ -1132,7 +1142,6 @@ async function pickPhoto(inp){const f=inp.files[0];if(!f)return;syncUpdate();
 function shrinkImage(file,max){return new Promise((res,rej)=>{const img=new Image();img.onload=()=>{const s=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);c.toBlob(b=>b?res(b):rej(),'image/jpeg',.85)};img.onerror=rej;img.src=URL.createObjectURL(file)})}
 async function submitUpdate(){
   saveSub(); const d=U.data;
-  if(!d.submitter_name)return toast('اكتب اسمك الثلاثي');
   const btn=$('#subBtn');btn.disabled=true;btn.textContent='جارٍ الإرسال…';
   try{
     let photo_url=null;
@@ -1144,11 +1153,157 @@ async function submitUpdate(){
       new_kids:d.newKids.filter(k=>k.name.trim()).map(k=>({name:k.name.trim(),status:k.status,married:k.married,birth_year_hijri:normYear(k.birth_year_hijri)})),
       achievements:d.ach.filter(a=>a.title.trim()),
       new_person:U.newPerson};
-    const r=await sb.from('fam_submissions').insert({person_id:U.personId,submitter_name:d.submitter_name,submitter_phone:d.submitter_phone||null,payload});
+    if(!AUTH?.token) throw new Error('سجّل دخولك باسم المستخدم والجوال لإرسال الطلب');
+    const r=await sb.rpc('fam_submit',{p_token:AUTH.token,p_person_id:U.personId,p_payload:payload});
     if(r.error)throw r.error;
+    if(r.data?.error) throw new Error(r.data.error==='too_many'?'أرسلت طلبات كثيرة، حاول بعد ساعة':r.data.error==='unauthorized'?'انتهت جلستك، سجّل الدخول من جديد':'تعذّر الإرسال');
     U.step=4;drawUpdate();
   }catch(e){btn.disabled=false;btn.textContent='إرسال الطلب ✓';$('#subMsg').innerHTML=`<div class="notice err" style="margin-top:12px">لم يتم الإرسال: ${esc(e.message)}</div>`}
 }
+
+/* ===================== ACCESS (family members only) ===================== */
+const toLatin = v => String(v??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+const phone9 = v => toLatin(v).replace(/\D/g,'').slice(-9);
+async function isAuthed(){
+  if(S._authChecked) return !!(AUTH?.token || S.isAdmin);
+  S._authChecked = true;
+  try{ await checkAdmin(); }catch(e){}
+  if(AUTH?.token){
+    const r = await sb.rpc('fam_me',{p_token:AUTH.token});
+    if(!r.error && !r.data){ saveAuth(null); }
+    else if(r.data){ saveAuth({...AUTH, ...r.data}); }
+  }
+  return !!(AUTH?.token || S.isAdmin);
+}
+function gateShell(inner){
+  $('#app').innerHTML = `<div class="gate"><div class="gate-card">
+    <img class="emblem" src="logo.png" alt="شعار آل الغشام" width="150" height="150">
+    <h1>آل الغشام</h1><p class="sub">موقع خاص بأفراد العائلة</p>${inner}</div></div>`;
+}
+let GATE = {step:'user'};
+function renderGate(){
+  const g = GATE;
+  let body;
+  if(g.step==='pass'){
+    body = `<div class="card"><h3 style="margin:0 0 6px;color:var(--bark)">أهلًا ${esc(g.name||'')}</h3>
+      <p class="small muted" style="margin:0 0 12px">${g.email?'حسابك حساب إدارة. أدخل كلمة المرور لفتح لوحة الإدارة.':'دخول المدير بالبريد الإلكتروني'}</p>
+      ${g.email?'':`<label class="f">البريد الإلكتروني<input id="gEmail" type="email" dir="ltr" autocomplete="username" value="${esc(g.typed||'')}"></label>`}
+      <label class="f" style="margin-top:10px">كلمة المرور<input id="gPass" type="password" dir="ltr" autocomplete="current-password" onkeydown="if(event.key==='Enter')gateAdmin()"></label>
+      <div id="gMsg"></div>
+      <button class="btn" style="width:100%;justify-content:center;margin-top:16px" id="gBtn" onclick="gateAdmin()">دخول</button>
+      <div style="display:flex;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap">
+        ${AUTH?.token?`<button class="btn ghost sm" onclick="GATE={step:'user'};S._authChecked=false;router()">الدخول كعضو فقط</button>`:`<button class="btn ghost sm" onclick="GATE={step:'user'};renderGate()">رجوع</button>`}
+        <button class="btn ghost sm" onclick="gateReset()">نسيت كلمة المرور</button></div></div>`;
+  } else {
+    body = `<div class="card"><span class="lock">${icon('hands',16)} البيانات خاصة بأفراد العائلة</span>
+      <label class="f">اسم المستخدم<input id="gUser" autocomplete="username" autocapitalize="off" value="${esc(g.typed||'')}"></label>
+      <label class="f" style="margin-top:10px">رقم الجوال<input id="gPhone" inputmode="tel" dir="ltr" placeholder="05xxxxxxxx" autocomplete="tel" onkeydown="if(event.key==='Enter')gateLogin()"></label>
+      <div id="gMsg"></div>
+      <button class="btn" style="width:100%;justify-content:center;margin-top:16px" id="gBtn" onclick="gateLogin()">دخول</button>
+      <p class="small muted" style="margin:14px 0 0;text-align:center">ليس لديك حساب؟ <a href="#/join">اطلب حسابًا</a></p></div>`;
+  }
+  gateShell(body);
+  setTimeout(()=>($('#gUser')||$('#gEmail')||$('#gPass'))?.focus({preventScroll:true}),60);
+}
+function gateErr(m){ $('#gMsg').innerHTML=`<div class="notice err" style="margin-top:12px">${esc(m)}</div>`; }
+async function gateLogin(){
+  const u=$('#gUser').value.trim(), ph=$('#gPhone').value.trim();
+  if(u.includes('@')){ GATE={step:'pass',typed:u,name:''}; return renderGate(); }
+  if(!u) return gateErr('اكتب اسم المستخدم');
+  if(phone9(ph).length<9) return gateErr('اكتب رقم الجوال كاملًا');
+  const b=$('#gBtn'); b.disabled=true; b.textContent='جارٍ التحقق…';
+  const r=await sb.rpc('fam_login',{p_username:u,p_phone:ph});
+  b.disabled=false; b.textContent='دخول';
+  if(r.error) return gateErr('تعذّر الاتصال، حاول مرة أخرى');
+  if(r.data?.error) return gateErr(r.data.error==='locked'?'محاولات كثيرة، انتظر ربع ساعة ثم حاول':'اسم المستخدم أو رقم الجوال غير صحيح');
+  saveAuth(r.data); S._authChecked=false; S.loaded=false;
+  if(r.data.role==='admin' && r.data.admin_email){ GATE={step:'pass',email:r.data.admin_email,name:r.data.name}; return renderGate(); }
+  GATE={step:'user'}; router();
+}
+async function gateAdmin(){
+  const email = GATE.email || $('#gEmail')?.value.trim(); const password=$('#gPass').value;
+  if(!email||!password) return gateErr('أدخل البريد وكلمة المرور');
+  const b=$('#gBtn'); b.disabled=true;
+  const r=await sb.auth.signInWithPassword({email,password});
+  b.disabled=false;
+  if(r.error) return gateErr(r.error.message==='Invalid login credentials'?'كلمة المرور غير صحيحة':r.error.message);
+  S._authChecked=false; S.loaded=false; GATE={step:'user'};
+  await checkAdmin();
+  if(!S.isAdmin){ await sb.auth.signOut(); return gateErr('هذا البريد ليس له صلاحية الإدارة'); }
+  if(!AUTH) saveAuth({name:email,role:'admin'});
+  location.hash='#/admin'; router();
+}
+async function gateReset(){
+  const email = GATE.email || $('#gEmail')?.value.trim(); if(!email) return gateErr('اكتب بريدك أولًا');
+  const r=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
+  toast(r.error?r.error.message:'أُرسل رابط إعادة تعيين كلمة المرور إلى البريد');
+}
+let JOINED=false;
+function renderJoin(){
+  if(JOINED) return gateShell(`<div class="card" style="text-align:center"><div>${icon('check',40,'#556019')}</div><h3 style="color:var(--leaf)">وصل طلبك</h3><p class="muted">سيراجعه مدير الموقع ويرسل لك اسم المستخدم قريبًا بإذن الله.</p><a class="btn ghost" href="#/">العودة لتسجيل الدخول</a></div>`);
+  gateShell(`<div class="card"><h3 style="margin:0 0 4px;color:var(--bark)">طلب حساب جديد</h3><p class="small muted" style="margin:0 0 12px">لأفراد عائلة الغشام فقط. يراجع المدير الطلب قبل تفعيله.</p>
+    <label class="f">الاسم الرباعي *<input id="jName" placeholder="محمد بن عبدالله بن محمد الغشام"></label>
+    <label class="f" style="margin-top:10px">رقم الجوال *<input id="jPhone" inputmode="tel" dir="ltr" placeholder="05xxxxxxxx"></label>
+    <label class="f" style="margin-top:10px">اسم المستخدم المقترح<input id="jUser" autocapitalize="off" dir="ltr"></label>
+    <label class="f" style="margin-top:10px">ملاحظة<textarea id="jNote" rows="2"></textarea></label>
+    <div id="gMsg"></div>
+    <button class="btn" style="width:100%;justify-content:center;margin-top:16px" id="gBtn" onclick="sendJoin()">إرسال الطلب</button>
+    <p class="small muted" style="margin:12px 0 0;text-align:center"><a href="#/">لدي حساب، تسجيل الدخول</a></p></div>`);
+}
+async function sendJoin(){
+  const n=$('#jName').value.trim(), ph=$('#jPhone').value.trim();
+  if(n.split(/\s+/).length<3) return gateErr('اكتب اسمك الرباعي');
+  if(phone9(ph).length<9) return gateErr('اكتب رقم الجوال كاملًا');
+  const r=await sb.rpc('fam_request_join',{p_name:n,p_phone:ph,p_username:$('#jUser').value.trim(),p_note:$('#jNote').value.trim()});
+  if(r.error||r.data?.error) return gateErr(r.data?.error==='too_many'?'أرسلت طلبات كثيرة اليوم':'تعذّر الإرسال، حاول لاحقًا');
+  JOINED=true; renderJoin();
+}
+
+/* ---- admin: members & join requests ---- */
+async function adminMembers(){
+  const box=$('#adminBody'); box.innerHTML='<div class="loader"><div class="spin"></div></div>';
+  const [m,j]=await Promise.all([sb.from('fam_members').select('*').order('created_at',{ascending:false}), sb.from('fam_join_requests').select('*').eq('status','pending').order('created_at')]);
+  if(m.error){ box.innerHTML=`<div class="notice err">${esc(m.error.message)}</div>`; return; }
+  const jr=j.data||[];
+  box.innerHTML = `
+  ${jr.length?`<h3 style="color:var(--bark)">طلبات الانضمام (${jr.length})</h3>${jr.map(r=>`<div class="sub"><header><div><b>${esc(r.full_name)}</b><div class="small muted"><span dir="ltr">05${esc(r.phone9.slice(1))}</span> · ${esc(r.username||'')} · ${fmtDate(r.created_at)}</div>${r.note?`<div class="small">${esc(r.note)}</div>`:''}</div>
+    <div style="display:flex;gap:6px"><button class="btn leaf sm" onclick='memberForm(${JSON.stringify({jr:r.id,username:r.username||'',phone:'0'+r.phone9,name:r.full_name})})'>اعتماد</button><button class="btn ghost sm" onclick="rejectJoin(${r.id})">رفض</button></div></header></div>`).join('')}`:''}
+  <div style="display:flex;justify-content:space-between;align-items:center;margin:18px 0 10px;gap:10px;flex-wrap:wrap"><h3 style="margin:0;color:var(--bark)">الأعضاء (${m.data.length})</h3><button class="btn sm" onclick="memberForm({})">+ إضافة عضو</button></div>
+  <div id="memberForm"></div>
+  <div class="scroll"><table class="t"><tr><th>الاسم</th><th>اسم المستخدم</th><th>الجوال</th><th>الصلاحية</th><th>آخر دخول</th><th></th></tr>
+  ${m.data.map(x=>`<tr style="${x.active?'':'opacity:.5'}"><td>${esc(x.display_name||'')}${x.person_id&&S.byId.get(x.person_id)?`<div class="small muted">${esc(lineage(x.person_id,4))}</div>`:''}</td><td dir="ltr">${esc(x.username)}</td><td dir="ltr">05${esc(x.phone9.slice(1))}</td><td>${x.role==='admin'?'<span class="chip">مدير</span>':'عضو'}</td><td class="small">${x.last_login?fmtDate(x.last_login):'—'}</td>
+    <td style="white-space:nowrap"><button class="btn ghost sm" onclick='memberForm(${JSON.stringify({id:x.id,username:x.username,phone:'0'+x.phone9,name:x.display_name||'',person_id:x.person_id,role:x.role,admin_email:x.admin_email||''})})'>تعديل</button> <button class="btn ghost sm" onclick="toggleMember(${x.id},${!x.active})">${x.active?'إيقاف':'تفعيل'}</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted">لا يوجد أعضاء بعد. أضف نفسك أولًا ثم بقية العائلة.</td></tr>'}
+  </table></div>`;
+}
+function memberForm(f){
+  const pid=f.person_id||null;
+  $('#memberForm').innerHTML=`<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">${f.id?'تعديل عضو':'عضو جديد'}</h3>
+  <div class="form-grid">
+    <label class="f">الاسم الظاهر *<input id="mName" value="${esc(f.name||'')}"></label>
+    <label class="f">اسم المستخدم *<input id="mUser" dir="ltr" autocapitalize="off" value="${esc(f.username||'')}"></label>
+    <label class="f">رقم الجوال *<input id="mPhone" dir="ltr" inputmode="tel" value="${esc(f.phone||'')}"></label>
+    <label class="f">الصلاحية<select id="mRole" onchange="$('#mEmailWrap').classList.toggle('hidden',this.value!=='admin')"><option value="member">عضو</option><option value="admin" ${f.role==='admin'?'selected':''}>مدير</option></select></label>
+    <label class="f ${f.role==='admin'?'':'hidden'}" id="mEmailWrap">بريد المدير (لكلمة المرور)<input id="mEmail" dir="ltr" type="email" value="${esc(f.admin_email||'')}"></label>
+    <label class="f" style="grid-column:1/-1">ربطه بالشجرة (اختياري)<div class="search" style="max-width:none"><input id="mSearch" placeholder="ابحث: محمد بن عبدالله" autocomplete="off"><div class="results hidden" id="mRes"></div></div><div class="small" id="mPicked">${pid&&S.byId.get(pid)?'مرتبط بـ: <b>'+esc(fullName(pid))+'</b>':''}</div></label>
+  </div>
+  <div style="display:flex;gap:8px;margin-top:14px"><button class="btn leaf" onclick='saveMember(${JSON.stringify({id:f.id||null,jr:f.jr||null})})'>حفظ</button><button class="btn ghost" onclick="$('#memberForm').innerHTML=''">إلغاء</button></div></div>`;
+  MF_PID=pid;
+  bindSearch($('#mSearch'),$('#mRes'),id=>{MF_PID=id;$('#mPicked').innerHTML='مرتبط بـ: <b>'+esc(fullName(id))+'</b>'; if(!$('#mName').value.trim()) $('#mName').value=lineage(id,3);});
+  $('#memberForm').scrollIntoView({behavior:'smooth',block:'start'});
+}
+let MF_PID=null;
+async function saveMember(o){
+  const row={display_name:$('#mName').value.trim(), username:$('#mUser').value.trim(), phone9:phone9($('#mPhone').value), role:$('#mRole').value, admin_email:$('#mRole').value==='admin'?($('#mEmail').value.trim()||null):null, person_id:MF_PID};
+  if(!row.display_name||!row.username) return toast('أكمل الاسم واسم المستخدم');
+  if(/\s|@/.test(row.username)) return toast('اسم المستخدم بدون مسافات أو @');
+  if(row.phone9.length!==9) return toast('رقم الجوال غير صحيح');
+  const r = o.id? await sb.from('fam_members').update(row).eq('id',o.id) : await sb.from('fam_members').insert(row);
+  if(r.error) return toast(/unique|duplicate/i.test(r.error.message)?'اسم المستخدم مستخدم من قبل':r.error.message,4000);
+  if(o.jr) await sb.from('fam_join_requests').update({status:'approved'}).eq('id',o.jr);
+  toast('تم الحفظ'); drawAdmin();
+}
+async function toggleMember(id,active){ const r=await sb.from('fam_members').update({active}).eq('id',id); toast(r.error?r.error.message:(active?'تم التفعيل':'تم إيقاف الحساب')); adminMembers(); }
+async function rejectJoin(id){ const r=await sb.from('fam_join_requests').update({status:'rejected'}).eq('id',id); toast(r.error?r.error.message:'تم رفض الطلب'); drawAdmin(); }
 
 /* ===================== ADMIN ===================== */
 let adminTab='subs';
@@ -1160,7 +1315,7 @@ async function checkAdmin(){
 async function renderAdmin(){
   $('#app').innerHTML=`<div class="loader"><div class="spin"></div></div>`;
   await checkAdmin();
-  if(!S.session) return drawLogin();
+  if(!S.session||!S.isAdmin){ location.hash='#/'; return; }
   if(!S.isAdmin){$('#app').innerHTML=`<div class="wrap" style="max-width:560px"><div class="page-head"><h1>لوحة الإدارة</h1></div><div class="notice err">هذا الحساب (${esc(S.session.user.email)}) ليس له صلاحية الإدارة.</div><button class="btn ghost" style="margin-top:14px" onclick="logout()">تسجيل الخروج</button></div>`;return}
   // admins also read private rows
   const pr=await sb.from('fam_private').select('person_id,spouse_name'); if(!pr.error) S.private=new Map(pr.data.map(r=>[r.person_id,r]));
@@ -1179,7 +1334,7 @@ function drawLogin(mode='in'){
 }
 async function doLogin(mode){
   const email=$('#lgEmail').value.trim(), password=$('#lgPass').value; const msg=$('#lgMsg');
-  if(!email||password.length<6){msg.innerHTML='<div class="notice err" style="margin-top:12px">أدخل البريد وكلمة مرور لا تقل عن ٦ أحرف.</div>';return}
+  if(!email||password.length<6){msg.innerHTML='<div class="notice err" style="margin-top:12px">أدخل البريد وكلمة مرور لا تقل عن 6 أحرف.</div>';return}
   const r = mode==='in'? await sb.auth.signInWithPassword({email,password}) : await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname+'#/admin'}});
   if(r.error){msg.innerHTML=`<div class="notice err" style="margin-top:12px">${esc(r.error.message==='Invalid login credentials'?'البريد أو كلمة المرور غير صحيحة':r.error.message)}</div>`;return}
   if(mode==='up'&&!r.data.session){msg.innerHTML='<div class="notice ok" style="margin-top:12px">تم إنشاء الحساب. افتح بريدك واضغط رابط التفعيل، ثم سجّل الدخول.</div>';return}
@@ -1187,19 +1342,26 @@ async function doLogin(mode){
 }
 async function resetPass(){const email=$('#lgEmail').value.trim();if(!email)return toast('اكتب بريدك أولًا');
   const r=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname+'#/admin?reset=1'});toast(r.error?r.error.message:'أُرسل رابط إعادة التعيين إلى بريدك')}
-async function logout(){await sb.auth.signOut();S.isAdmin=false;location.hash='#/'}
-sb.auth.onAuthStateChange((ev)=>{if(ev==='PASSWORD_RECOVERY'){const np=prompt('اكتب كلمة المرور الجديدة (٦ أحرف على الأقل)');if(np)sb.auth.updateUser({password:np}).then(r=>toast(r.error?r.error.message:'تم تغيير كلمة المرور'))}});
+async function logout(silent){
+  try{ if(AUTH?.token) await sb.rpc('fam_logout',{p_token:AUTH.token}); }catch(e){}
+  try{ await sb.auth.signOut(); }catch(e){}
+  saveAuth(null); S.isAdmin=false; S.session=null; S.loaded=false; S.people=[]; S._sig=null;
+  try{ localStorage.removeItem('fam_cache_v1'); }catch(e){}
+  if(location.hash && location.hash!=='#/') location.hash='#/'; else router();
+}
+sb.auth.onAuthStateChange((ev)=>{if(ev==='PASSWORD_RECOVERY'){const np=prompt('اكتب كلمة المرور الجديدة (6 أحرف على الأقل)');if(np)sb.auth.updateUser({password:np}).then(r=>toast(r.error?r.error.message:'تم تغيير كلمة المرور'))}});
 
 async function drawAdmin(){
   const subs=await sb.from('fam_submissions').select('*').order('created_at',{ascending:false}).limit(200);
+  const jr=await sb.from('fam_join_requests').select('id',{count:'exact',head:true}).eq('status','pending'); S._joinCount=jr.count||0;
   const pending=(subs.data||[]).filter(s=>s.status==='pending');
-  const tabs=[['subs','الطلبات',pending.length],['people','الأفراد'],['ach','الإنجازات'],['import','استيراد ملف'],['settings','الإعدادات']];
-  $('#app').innerHTML=`<div class="wrap"><div class="page-head" style="display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap"><div><h1>لوحة الإدارة</h1><p>${esc(S.session.user.email)}</p></div><div style="display:flex;gap:8px"><button class="btn ghost sm" onclick="copyLink()">${icon('link',18)} نسخ رابط تحديث البيانات</button><button class="btn ghost sm" onclick="logout()">خروج</button></div></div>
+  const tabs=[['subs','الطلبات',pending.length],['people','الأفراد'],['ach','الإنجازات'],['import','استيراد ملف'],['members','الأعضاء',S._joinCount||0],['settings','الإعدادات']];
+  $('#app').innerHTML=`<div class="wrap"><div class="page-head" style="display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap"><div><h1>لوحة الإدارة</h1><p>${esc(AUTH?.name||S.session.user.email)}</p></div><div style="display:flex;gap:8px"><button class="btn ghost sm" onclick="copyLink()">${icon('link',18)} نسخ رابط الموقع</button><button class="btn ghost sm" onclick="logout()">خروج</button></div></div>
   <div class="tabs">${tabs.map(([k,l,n])=>`<button class="${adminTab===k?'on':''}" onclick="adminTab='${k}';drawAdmin()">${l}${n?`<span class="badge">${n}</span>`:''}</button>`).join('')}</div>
   <div id="adminBody"></div><div style="height:40px"></div></div>`;
-  ({subs:()=>adminSubs(subs.data||[]),people:adminPeople,ach:adminAch,import:adminImport,settings:adminSettings})[adminTab]();
+  ({subs:()=>adminSubs(subs.data||[]),people:adminPeople,ach:adminAch,import:adminImport,members:adminMembers,settings:adminSettings})[adminTab]();
 }
-function copyLink(){const u=location.origin+location.pathname+'#/update';navigator.clipboard?.writeText(u);toast('تم نسخ الرابط: '+u,4000)}
+function copyLink(){const u=location.origin+location.pathname;navigator.clipboard?.writeText(u);toast('تم نسخ الرابط: '+u,4000)}
 
 /* ---- submissions ---- */
 const LBL={status:'الحالة',married:'الحالة الاجتماعية',spouse_name:'اسم الزوجة',job_title:'العمل',employer:'جهة العمل',bio:'نبذة',photo_url:'الصورة',birth_year_hijri:'سنة الميلاد (هـ)',residence:'مقر السكن'};
